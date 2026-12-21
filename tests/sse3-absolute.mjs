@@ -24,6 +24,8 @@ const OUT_DQ = DATA + 0x120;
 const OUT_CPUID = DATA + 0x130; // leaf1.ecx, leaf 0x40000000.ebx, leaf 0x80000000.eax
 const OUT_BRAND = DATA + 0x140; // 48 bytes
 
+const MASK_INPUT = DATA + 0x180, MASK_COMPARE = DATA + 0x190;
+const MASK_RESULT = DATA + 0x1a0;
 const LOOP_ITERATIONS = 0x4000;
 
 const UNALIGNED_BYTES = [
@@ -54,6 +56,13 @@ function build_image()
     dv.setFloat64(D_PD - BASE + 8, 2, true);
     for(let i = 0; i < 16; i++) buf[UNALIGNED - BASE + i] = UNALIGNED_BYTES[i];
 
+    // Signed zero and signed NaN preserve their sign bits. Equal DWORDs in
+    // lanes one and two test the lane order independently of the sign bits.
+    [0x80000000, 0, 0x7fc00000, 0xffc01234].forEach((v, i) => {
+        dv.setUint32(MASK_INPUT - BASE + 4 * i, v, true);
+        dv.setUint32(MASK_COMPARE - BASE + 4 * i, i === 1 || i === 2 ? v : 1, true);
+    });
+
     let o = ENTRY_OFF;
     const emit = (...b) => { for(const x of b) buf[o++] = x & 0xff; };
     const imm32 = (v) => { dv.setUint32(o, v >>> 0, true); o += 4; };
@@ -76,6 +85,19 @@ function build_image()
 
     emit(0xF2, 0x0F, 0xF0, 0x25); imm32(UNALIGNED); // lddqu xmm4, [unaligned]
     emit(0x0F, 0x11, 0x25); imm32(OUT_DQ);          // movups [OUT_DQ], xmm4
+
+    emit(0x0f, 0x10, 0x2d); imm32(MASK_INPUT);     // movups xmm5, [input]
+    emit(0x0f, 0x50, 0xd5);                         // movmskps edx, xmm5
+    emit(0x89, 0x15); imm32(MASK_RESULT);
+    emit(0x66, 0x0f, 0x50, 0xc5);                   // movmskpd eax, xmm5
+    emit(0xa3); imm32(MASK_RESULT + 4);
+    emit(0x0f, 0x10, 0x35); imm32(MASK_COMPARE);
+    emit(0x66, 0x0f, 0x76, 0xf5);                   // pcmpeqd xmm6, xmm5
+    emit(0x0f, 0x50, 0xc6);
+    emit(0xa3); imm32(MASK_RESULT + 8);
+    emit(0x66, 0x0f, 0x76, 0x2d); imm32(MASK_COMPARE);
+    emit(0x0f, 0x50, 0xc5);
+    emit(0xa3); imm32(MASK_RESULT + 12);
 
     emit(0x49);                                     // dec ecx
     emit(0x0F, 0x85); dv.setInt32(o, loop_start - (o + 4), true); o += 4; // jnz loop_start
@@ -124,6 +146,7 @@ function run({ jit })
                 status,
                 ps: [0, 1, 2, 3].map(i => dv.getFloat32(OUT_PS + i * 4, true)),
                 pd: [0, 1].map(i => dv.getFloat64(OUT_PD + i * 8, true)),
+                masks: [0, 4, 8, 12].map(off => dv.getUint32(MASK_RESULT + off, true)),
                 dq: Array.from(mem.subarray(OUT_DQ, OUT_DQ + 16)),
                 leaf1_ecx: dv.getUint32(OUT_CPUID + 0, true),
                 hv_ebx: dv.getUint32(OUT_CPUID + 4, true),
@@ -161,6 +184,7 @@ for(const jit of [false, true]) {
     // decoded, executed, and produced SSE3 semantics (odd lanes add, even lanes subtract).
     check("addsubps", r.ps, [9, 22, 27, 44]);
     check("addsubpd", r.pd, [99, 202]);
+    check("movmskps, movmskpd, pcmpeqd register/memory", r.masks, [9, 2, 6, 6]);
     check("lddqu", r.dq, UNALIGNED_BYTES);
     check("cpuid.1:ecx SSE3 bit", (r.leaf1_ecx & 1) !== 0, true);
     check("cpuid.1:ecx hypervisor bit", (r.leaf1_ecx >>> 31) & 1, 0);

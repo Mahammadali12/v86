@@ -231,6 +231,9 @@ c!(OP_SIMD_PREFIX, 0xfd);
 c!(SIMD_V128_LOAD, 0x00);      // v128.load
 c!(SIMD_V128_STORE, 0x0b);     // v128.store
 // Most-useful fixed-size ops (all single-byte sub-opcodes here).
+c!(SIMD_I32X4_EQ, 0x37);
+c!(SIMD_I32X4_BITMASK, 0xa4);
+c!(SIMD_I64X2_BITMASK, 0xc4);
 c!(SIMD_V128_AND, 0x4e);       // v128.and  (78)
 c!(SIMD_V128_OR, 0x50);        // v128.or   (80)
 c!(SIMD_V128_XOR, 0x51);       // v128.xor  (81)

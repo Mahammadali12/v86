@@ -1244,6 +1244,9 @@ impl WasmBuilder {
         write_leb_u32(&mut self.instruction_body, sub_opcode as u32);
     }
 
+    pub fn eq_i32x4(&mut self) { self.simd_op(op::SIMD_I32X4_EQ); }
+    pub fn bitmask_i32x4(&mut self) { self.simd_op(op::SIMD_I32X4_BITMASK); }
+    pub fn bitmask_i64x2(&mut self) { self.simd_op(op::SIMD_I64X2_BITMASK); }
     pub fn andnot_v128(&mut self) { self.simd_op(op::SIMD_V128_ANDNOT); }
     pub fn add_sat_s_i16x8(&mut self) { self.simd_op(op::SIMD_I16X8_ADD_SAT_S); }
     pub fn mul_i16x8(&mut self) { self.simd_op(op::SIMD_I16X8_MUL); }

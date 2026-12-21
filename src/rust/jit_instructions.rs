@@ -267,6 +267,7 @@ fn sse_i64x2_xmm_xmm(ctx: &mut JitContext, r1: u32, r2: u32, op: SseI64x2Op) {
 /// rest, so it is applied uniformly rather than per-op.
 #[repr(u8)]
 enum SseLaneOp {
+    Eq32, // PCMPEQD
     /// PADDSW: signed-saturating word add.
     AddSatS16,
     /// PMULLW: low 16 bits of the word product (wrapping — `overflow-checks`
@@ -282,6 +283,7 @@ enum SseLaneOp {
 /// Emit the op itself. Split out so the reg/reg and reg/mem forms cannot drift.
 fn sse_lane_op(ctx: &mut JitContext, op: &SseLaneOp) {
     match op {
+        SseLaneOp::Eq32 => ctx.builder.eq_i32x4(),
         SseLaneOp::AddSatS16 => ctx.builder.add_sat_s_i16x8(),
         SseLaneOp::MulLow16 => ctx.builder.mul_i16x8(),
         SseLaneOp::SubSatU8 => ctx.builder.sub_sat_u_i8x16(),
@@ -6347,6 +6349,27 @@ pub fn instr_660F2F_reg_jit(ctx: &mut JitContext, r1: u32, r2: u32) {
     sse_read64_xmm_xmm(ctx, "instr_660F2F", r1, r2);
 }
 
+// MOVMSKPS / MOVMSKPD. Extract the sign bits directly, including signed
+// zero and NaN payloads. Only the general-purpose destination changes.
+pub fn instr_0F50_reg_jit(ctx: &mut JitContext, src: u32, dst: u32) {
+    ctx.builder.const_i32(global_pointers::get_reg_xmm_offset(src) as i32);
+    ctx.builder.load_aligned_v128(0);
+    ctx.builder.bitmask_i32x4();
+    codegen::gen_set_reg32(ctx, dst);
+}
+pub fn instr_660F50_reg_jit(ctx: &mut JitContext, src: u32, dst: u32) {
+    ctx.builder.const_i32(global_pointers::get_reg_xmm_offset(src) as i32);
+    ctx.builder.load_aligned_v128(0);
+    ctx.builder.bitmask_i64x2();
+    codegen::gen_set_reg32(ctx, dst);
+}
+pub fn instr_0F50_mem_jit(ctx: &mut JitContext, _: ModrmByte, _: u32) {
+    codegen::gen_trigger_ud(ctx);
+}
+pub fn instr_660F50_mem_jit(ctx: &mut JitContext, _: ModrmByte, _: u32) {
+    codegen::gen_trigger_ud(ctx);
+}
+
 pub fn instr_0F51_mem_jit(ctx: &mut JitContext, modrm_byte: ModrmByte, r: u32) {
     sse_read128_xmm_mem(ctx, "instr_0F51", modrm_byte, r);
 }
@@ -7199,10 +7222,10 @@ pub fn instr_660F75_reg_jit(ctx: &mut JitContext, r1: u32, r2: u32) {
     sse_read128_xmm_xmm(ctx, "instr_660F75", r1, r2);
 }
 pub fn instr_660F76_mem_jit(ctx: &mut JitContext, modrm_byte: ModrmByte, r: u32) {
-    sse_read128_xmm_mem(ctx, "instr_660F76", modrm_byte, r);
+    sse_lane_xmm_mem(ctx, modrm_byte, r, SseLaneOp::Eq32);
 }
 pub fn instr_660F76_reg_jit(ctx: &mut JitContext, r1: u32, r2: u32) {
-    sse_read128_xmm_xmm(ctx, "instr_660F76", r1, r2);
+    sse_lane_xmm_xmm(ctx, r1, r2, SseLaneOp::Eq32);
 }
 
 pub fn instr_660F7C_mem_jit(ctx: &mut JitContext, modrm_byte: ModrmByte, r: u32) {
